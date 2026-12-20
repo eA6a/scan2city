@@ -22,7 +22,6 @@ coverage/
 Thumbs.db
 .vscode/
 .idea/
-.claude/settings.local.json
 
 # ── runtime data written by the dev server ──
 .lidar-jobs/
