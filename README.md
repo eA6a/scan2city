@@ -38,7 +38,7 @@ native desktop viewer.
 ## Quick start
 
 ```bash
-git clone https://github.com/<you>/scan2city && cd scan2city
+git clone https://github.com/eA6a/scan2city && cd scan2city
 npm install
 npm run dev     # http://localhost:5173/?site=port-waikato  (demo site included)
 ```
