@@ -1,0 +1,63 @@
+[workspace]
+members = [
+  "crates/master-plan-core",
+  "crates/geometry-engine",
+  "crates/mesh-generator",
+  "crates/spatial-engine",
+  "crates/rendering-engine",
+  "crates/wasm-bindings",
+  "crates/mpt-format",
+  "crates/mpt-convert",
+  "crates/mpt-runtime",
+  "crates/mpt-viewer",
+  "crates/mpt-ffi",
+  "crates/mpt-lod2",
+  "crates/engineering-geometry",
+  "crates/engineering-spatial",
+  "crates/engineering-terrain",
+  "crates/engineering-survey",
+  "crates/engineering-features",
+  "crates/engineering-qaqc",
+  "crates/engineering-interop",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wasm-bindgen = "0.2"
+uuid = "1.8"
+thiserror = "1.0"
+geo-types = "0.7"
+geo = { version = "0.34", features = ["use-serde", "spade"] }
+rstar = "0.14"
+ordered-float = "3.0"
+approx = "0.5"
+chrono = { version = "0.4", features = ["serde"] }
+bitflags = "2.0"
+proptest = "1.0"
+criterion = "0.5"
+proj = { version = "0.32", features = ["http"] }
+wgpu = { version = "22", features = ["wgsl", "dx12", "metal", "webgpu"] }
+wgpu-utils = { version = "29" }
+bytemuck = "1.14"
+glam = "0.28"
+raw-window-handle = "0.6"
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+# the converter is a native batch tool: optimise for speed, not size
+[profile.release.package.mpt-convert]
+opt-level = 3
+[profile.release.package.meshopt]
+opt-level = 3
+[profile.release.package.draco-core]
+opt-level = 3

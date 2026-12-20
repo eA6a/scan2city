@@ -1,0 +1,40 @@
+[package]
+name = "engineering-terrain"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Terrain engineering: DTM/DSM/TIN surfaces, breaklines, contours, profiles, sections, volumes"
+license = "MIT OR Apache-2.0"
+categories = ["gis", "geospatial", "engineering", "terrain"]
+keywords = ["terrain", "dtm", "dsm", "tin", "contour", "profile", "section", "cut-fill", "volume"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+geo-types = { workspace = true }
+geo = { workspace = true }
+rstar = { workspace = true }
+spade = "2.15"
+chrono = { workspace = true }
+ordered-float = { workspace = true }
+approx = { workspace = true }
+engineering-geometry = { path = "../engineering-geometry" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+default = []
+wasm = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+[lib]
+name = "engineering_terrain"
+path = "src/lib.rs"

@@ -1,0 +1,18 @@
+[package]
+name = "mpt-format"
+description = "MPT3D: columnar, quantized, compressed 3D tiles (meshes with materials/textures, LiDAR point clouds, feature tables)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[features]
+default = []
+# zstd encoder (native C library); the decoder is pure Rust and runs in WASM
+encode = ["dep:zstd"]
+
+[dependencies]
+ruzstd = "0.9"
+serde = { workspace = true }
+serde_json = { workspace = true }
+zstd = { version = "0.13", optional = true }
+chrono = { version = "0.4", features = ["serde"] }

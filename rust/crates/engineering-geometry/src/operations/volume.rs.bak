@@ -1,0 +1,313 @@
+//! Volume calculations
+
+use super::*;
+use crate::primitives::*;
+use crate::geometries::*;
+
+/// Volume operation
+pub struct VolumeOp;
+
+impl VolumeOp {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for VolumeOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GeometryOperation<(Box<dyn EngineeringGeometry>, Option<Box<dyn EngineeringGeometry>>), f64> for VolumeOp {
+    fn name(&self) -> &'static str {
+        "volume"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1.0"
+    }
+
+    fn input_requirements(&self) -> OperationRequirements {
+        OperationRequirements {
+            allowed_input_types: vec![
+                GeometryType::Solid,
+                GeometryType::TIN,
+                GeometryType::Polygon, // With reference surface
+            ],
+            required_crs: None,
+            required_quality: None,
+            required_dimension: Some(Dimension::XYZ),
+        }
+    }
+
+    fn output_type(&self) -> GeometryType {
+        GeometryType::Point // Returns f64
+    }
+
+    fn tolerance(&self) -> f64 {
+        tolerance::VOLUME
+    }
+
+    fn execute(&self, input: (Box<dyn EngineeringGeometry>, Option<Box<dyn EngineeringGeometry>>), params: OperationParams) -> Result<f64, GeometryError> {
+        let (geom, reference) = input;
+        let tolerance = params.tolerance;
+
+        match geom.geometry_type() {
+            GeometryType::Solid => {
+                let solid = geom.as_any().downcast_ref::<EngineeringSolid>().unwrap();
+                Ok(solid_volume(solid))
+            }
+            GeometryType::TIN => {
+                let tin = geom.as_any().downcast_ref::<EngineeringTIN>().unwrap();
+                if let Some(ref_surface) = reference {
+                    if let Some(ref_tin) = ref_surface.as_any().downcast_ref::<EngineeringTIN>() {
+                        Ok(tin_volume_vs_reference(tin, ref_tin, tolerance))
+                    } else {
+                        Err(GeometryError::InvalidInput("Reference for TIN volume must be TIN".to_string()))
+                    }
+                } else {
+                    Ok(tin_volume_above_datum(tin, 0.0))
+                }
+            }
+            GeometryType::Polygon => {
+                if let Some(ref_surface) = reference {
+                    if let Some(ref_tin) = ref_surface.as_any().downcast_ref::<EngineeringTIN>() {
+                        let poly = geom.as_any().downcast_ref::<EngineeringPolygon>().unwrap();
+                        Ok(polygon_volume_vs_tin(poly, ref_tin, tolerance))
+                    } else {
+                        Err(GeometryError::InvalidInput("Reference for polygon volume must be TIN".to_string()))
+                    }
+                } else {
+                    Err(GeometryError::InvalidInput("Polygon volume requires reference surface".to_string()))
+                }
+            }
+            _ => Err(GeometryError::InvalidInput("Volume calculation not supported for this geometry type".to_string())),
+        }
+    }
+
+    fn provenance(&self, _input: &(Box<dyn EngineeringGeometry>, Option<Box<dyn EngineeringGeometry>>), _params: &OperationParams) -> Provenance {
+        Provenance::generated("volume", self.version())
+    }
+}
+
+/// Volume of a solid (divergence theorem)
+pub fn solid_volume(solid: &EngineeringSolid) -> f64 {
+    let mut volume = 0.0;
+
+    for (shell_idx, shell) in solid.shells.iter().enumerate() {
+        let shell_vol = multisurface_volume(shell);
+        // First shell (exterior) positive, voids negative
+        if shell_idx == 0 {
+            volume += shell_vol;
+        } else {
+            volume -= shell_vol;
+        }
+    }
+
+    volume.abs()
+}
+
+/// Volume of a MultiSurface (assuming it forms a closed volume with horizontal base)
+pub fn multisurface_volume(ms: &EngineeringMultiSurface) -> f64 {
+    // For a closed polyhedron, use divergence theorem
+    // V = 1/3 * Σ (face_area * face_centroid ⋅ face_normal)
+    let mut volume = 0.0;
+
+    for poly in &ms.polygons {
+        // Extrude to z=0 for volume
+        let face_area = poly.area();
+        if face_area < 1e-12 {
+            continue;
+        }
+
+        let centroid = poly.centroid().unwrap_or(Point2D::new(0.0, 0.0));
+        // Assuming horizontal face at some z - would need 3D polygon for true volume
+        // This is a placeholder for horizontal faces
+    }
+
+    volume.abs()
+}
+
+/// Volume of TIN above a datum plane
+pub fn tin_volume_above_datum(tin: &EngineeringTIN, datum_z: f64) -> f64 {
+    let mut volume = 0.0;
+
+    for tri in &tin.triangles {
+        let a = &tin.vertices[tri[0] as usize];
+        let b = &tin.vertices[tri[1] as usize];
+        let c = &tin.vertices[tri[2] as usize];
+
+        // Prism volume: area * average height above datum
+        let area = super::area::triangle_area_3d(a, b, c);
+        let avg_z = (a.z + b.z + c.z) / 3.0;
+        let height = avg_z - datum_z;
+
+        if height > 0.0 {
+            volume += area * height;
+        }
+    }
+
+    volume
+}
+
+/// Volume between TIN and reference TIN (cut/fill)
+pub fn tin_volume_vs_reference(tin: &EngineeringTIN, reference: &EngineeringTIN, tolerance: f64) -> f64 {
+    // Use grid sampling over combined bounds
+    let bbox_a = tin.bbox();
+    let bbox_b = reference.bbox();
+
+    let min_x = bbox_a.min_x.min(bbox_b.min_x);
+    let max_x = bbox_a.max_x.max(bbox_b.max_x);
+    let min_y = bbox_a.min_y.min(bbox_b.min_y);
+    let max_y = bbox_a.max_y.max(bbox_b.max_y);
+
+    // Use adaptive sampling based on triangle density
+    let cell_size = tolerance * 100.0; // e.g., 0.1mm tolerance -> 1cm cells
+
+    let nx = ((max_x - min_x) / cell_size).ceil() as usize;
+    let ny = ((max_y - min_y) / cell_size).ceil() as usize;
+
+    let mut volume = 0.0;
+
+    for i in 0..nx {
+        for j in 0..ny {
+            let x = min_x + (i as f64 + 0.5) * cell_size;
+            let y = min_y + (j as f64 + 0.5) * cell_size;
+
+            let z1 = super::tin::tin_interpolate(tin, x, y).unwrap_or(f64::NAN);
+            let z2 = super::tin::tin_interpolate(reference, x, y).unwrap_or(f64::NAN);
+
+            if z1.is_nan() || z2.is_nan() {
+                continue;
+            }
+
+            let diff = z1 - z2;
+            let cell_area = cell_size * cell_size;
+            volume += diff * cell_area;
+        }
+    }
+
+    volume
+}
+
+/// Volume between polygon and TIN (prism method)
+pub fn polygon_volume_vs_tin(poly: &EngineeringPolygon, tin: &EngineeringTIN, tolerance: f64) -> f64 {
+    // Sample grid over polygon
+    let bbox = poly.bbox();
+    let cell_size = tolerance * 100.0;
+
+    let nx = ((bbox.max_x - bbox.min_x) / cell_size).ceil() as usize;
+    let ny = ((bbox.max_y - bbox.min_y) / cell_size).ceil() as usize;
+
+    let mut volume = 0.0;
+
+    for i in 0..nx {
+        for j in 0..ny {
+            let x = bbox.min_x + (i as f64 + 0.5) * cell_size;
+            let y = bbox.min_y + (j as f64 + 0.5) * cell_size;
+
+            if !poly.contains_point_2d(&Point2D::new(x, y)) {
+                continue;
+            }
+
+            let z = super::tin::tin_interpolate(tin, x, y).unwrap_or(0.0);
+            let cell_area = cell_size * cell_size;
+            volume += z * cell_area;
+        }
+    }
+
+    volume
+}
+
+/// Prismoidal formula for volume between two cross-sections
+pub fn prismoidal_volume(area1: f64, area2: f64, area_mid: f64, distance: f64) -> f64 {
+    distance / 6.0 * (area1 + 4.0 * area_mid + area2)
+}
+
+/// Average end area formula
+pub fn average_end_area_volume(area1: f64, area2: f64, distance: f64) -> f64 {
+    distance * (area1 + area2) / 2.0
+}
+
+/// Volume of a pyramid/cone
+pub fn pyramid_volume(base_area: f64, height: f64) -> f64 {
+    base_area * height / 3.0
+}
+
+/// Volume of a prism
+pub fn prism_volume(base_area: f64, height: f64) -> f64 {
+    base_area * height
+}
+
+/// Volume of a truncated pyramid (frustum)
+pub fn frustum_volume(area1: f64, area2: f64, height: f64) -> f64 {
+    height / 3.0 * (area1 + area2 + (area1 * area2).sqrt())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::*;
+    use crate::geometries::*;
+
+    #[test]
+    fn tin_volume_flat() {
+        let tin = EngineeringTIN::new(
+            vec![
+                Point3D::new(0.0, 0.0, 10.0),
+                Point3D::new(10.0, 0.0, 10.0),
+                Point3D::new(10.0, 10.0, 10.0),
+                Point3D::new(0.0, 10.0, 10.0),
+            ],
+            vec![[0, 1, 2], [0, 2, 3]],
+            CrsRef::wgs84(),
+        );
+
+        let vol = tin_volume_above_datum(&tin, 0.0);
+        // 10x10x10 = 1000
+        assert!((vol - 1000.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tin_volume_sloped() {
+        let tin = EngineeringTIN::new(
+            vec![
+                Point3D::new(0.0, 0.0, 0.0),
+                Point3D::new(10.0, 0.0, 10.0),
+                Point3D::new(0.0, 10.0, 0.0),
+            ],
+            vec![[0, 1, 2]],
+            CrsRef::wgs84(),
+        );
+
+        let vol = tin_volume_above_datum(&tin, 0.0);
+        // Triangle: base = 10x10/2 = 50, avg height = 10/3, vol = 50 * 10/3 = 166.67
+        assert!((vol - 166.6666667).abs() < 1e-3);
+    }
+
+    #[test]
+    fn prismoidal_formula() {
+        let v = prismoidal_volume(100.0, 100.0, 100.0, 10.0);
+        assert!((v - 1000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn average_end_area() {
+        let v = average_end_area_volume(100.0, 100.0, 10.0);
+        assert!((v - 1000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn pyramid_vol() {
+        let v = pyramid_volume(100.0, 10.0);
+        assert!((v - 333.3333333).abs() < 1e-6);
+    }
+
+    #[test]
+    fn frustum_vol() {
+        let v = frustum_volume(100.0, 25.0, 10.0);
+        // h/3 * (A1 + A2 + sqrt(A1*A2)) = 10/3 * (100 + 25 + 50) = 10/3 * 175 = 583.33
+        assert!((v - 583.3333333).abs() < 1e-6);
+    }
+}

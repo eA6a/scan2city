@@ -1,0 +1,183 @@
+//! Buffer operations
+
+use super::*;
+use crate::primitives::*;
+use crate::geometries::*;
+
+/// Buffer operation
+pub struct BufferOp;
+
+impl BufferOp {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for BufferOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GeometryOperation<(Box<dyn EngineeringGeometry>, f64), Box<dyn EngineeringGeometry>> for BufferOp {
+    fn name(&self) -> &'static str {
+        "buffer"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1.0"
+    }
+
+    fn input_requirements(&self) -> OperationRequirements {
+        OperationRequirements {
+            allowed_input_types: vec![
+                GeometryType::Point,
+                GeometryType::LineString,
+                GeometryType::Polygon,
+                GeometryType::MultiPolygon,
+            ],
+            required_crs: None,
+            required_quality: None,
+            required_dimension: Some(Dimension::XY),
+        }
+    }
+
+    fn output_type(&self) -> GeometryType {
+        GeometryType::Polygon
+    }
+
+    fn tolerance(&self) -> f64 {
+        tolerance::BUFFER_BASE
+    }
+
+    fn execute(&self, input: (Box<dyn EngineeringGeometry>, f64), params: OperationParams) -> Result<Box<dyn EngineeringGeometry>, GeometryError> {
+        let (geom, distance) = input;
+        let tolerance = params.tolerance;
+
+        match geom.geometry_type() {
+            GeometryType::Point => {
+                let pt = geom.as_any().downcast_ref::<EngineeringPoint>().unwrap();
+                Ok(Box::new(buffer_point(&pt.coord, distance, pt.crs.clone(), tolerance)))
+            }
+            GeometryType::LineString => {
+                let line = geom.as_any().downcast_ref::<EngineeringLineString>().unwrap();
+                Ok(Box::new(buffer_linestring(line, distance, tolerance)?))
+            }
+            GeometryType::Polygon => {
+                let poly = geom.as_any().downcast_ref::<EngineeringPolygon>().unwrap();
+                Ok(Box::new(buffer_polygon(poly, distance, tolerance)?))
+            }
+            GeometryType::MultiPolygon => {
+                let mpoly = geom.as_any().downcast_ref::<EngineeringMultiPolygon>().unwrap();
+                Ok(Box::new(buffer_multipolygon(mpoly, distance, tolerance)?))
+            }
+            _ => Err(GeometryError::InvalidInput("Buffer not supported for this geometry type".to_string())),
+        }
+    }
+
+    fn provenance(&self, _input: &(Box<dyn EngineeringGeometry>, f64), _params: &OperationParams) -> Provenance {
+        Provenance::generated("buffer", self.version())
+    }
+}
+
+/// Buffer a point (creates a circle approximated as polygon)
+pub fn buffer_point(center: &Point2D, distance: f64, crs: CrsRef, tolerance: f64) -> EngineeringPolygon {
+    // Number of segments based on distance and tolerance
+    let segments = ((distance / tolerance).max(16.0) as usize).min(720).max(8);
+    let mut exterior = Vec::with_capacity(segments + 1);
+
+    for i in 0..=segments {
+        let angle = 2.0 * std::f64::consts::PI * (i as f64) / (segments as f64);
+        exterior.push(Point2D::new(
+            center.x + distance * angle.cos(),
+            center.y + distance * angle.sin(),
+        ));
+    }
+
+    EngineeringPolygon::from_exterior(exterior).with_crs(crs)
+}
+
+/// Buffer a LineString (creates a polygon)
+pub fn buffer_linestring(line: &EngineeringLineString, distance: f64, tolerance: f64) -> Result<EngineeringPolygon, GeometryError> {
+    let coords: Vec<Point2D> = line.coords.iter().filter_map(|p| p.as_2d()).collect();
+    if coords.len() < 2 {
+        return Err(GeometryError::InvalidInput("LineString must have at least 2 points".to_string()));
+    }
+
+    let ls = geo::LineString::new(coords.into_iter().map(|p| geo::Coord { x: p.x, y: p.y }).collect());
+
+    // Use geo crate's buffer
+    let buffered = geo::Buffer::buffer(&ls, distance)?;
+
+    // Convert back to EngineeringPolygon
+    let poly = match buffered {
+        geo::Geometry::Polygon(p) => p,
+        geo::Geometry::MultiPolygon(mp) => {
+            // Take the largest polygon
+            mp.into_iter().max_by_key(|p| p.area() as u64).unwrap()
+        }
+        _ => return Err(GeometryError::ComputationFailed("Buffer produced unexpected geometry type".to_string())),
+    };
+
+    let exterior: Vec<Point2D> = poly.exterior().coords()
+        .map(|c| Point2D::new(c.x, c.y))
+        .collect();
+
+    let holes: Vec<Vec<Point2D>> = poly.interiors()
+        .map(|hole| hole.coords().map(|c| Point2D::new(c.x, c.y)).collect())
+        .collect();
+
+    Ok(EngineeringPolygon::from_exterior(exterior).with_holes(holes).with_crs(line.crs.clone()))
+}
+
+/// Buffer a Polygon
+pub fn buffer_polygon(poly: &EngineeringPolygon, distance: f64, tolerance: f64) -> Result<EngineeringPolygon, GeometryError> {
+    let geo_poly = super::boolean::to_geo_polygon(poly)?;
+    let buffered = geo::Buffer::buffer(&geo_poly, distance)?;
+    super::boolean::from_geo_geometry(buffered, poly.crs.clone())
+        .and_then(|g| g.as_any().downcast::<EngineeringPolygon>()
+            .map(|b| *b)
+            .map_err(|_| GeometryError::ComputationFailed("Buffer produced non-polygon".to_string())))
+}
+
+/// Buffer a MultiPolygon
+pub fn buffer_multipolygon(mpoly: &EngineeringMultiPolygon, distance: f64, tolerance: f64) -> Result<EngineeringMultiPolygon, GeometryError> {
+    let geo_mpoly = super::boolean::to_geo_multipolygon(mpoly)?;
+    let buffered = geo::Buffer::buffer(&geo_mpoly, distance)?;
+    match buffered {
+        geo::Geometry::MultiPolygon(mp) => super::boolean::from_geo_multipolygon(mp, mpoly.crs.clone()),
+        geo::Geometry::Polygon(p) => Ok(EngineeringMultiPolygon::new(vec![super::boolean::from_geo_polygon(p, mpoly.crs.clone())?], mpoly.crs.clone())),
+        _ => Err(GeometryError::ComputationFailed("Buffer produced unexpected geometry type".to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::*;
+    use crate::geometries::*;
+
+    #[test]
+    fn buffer_point_creates_polygon() {
+        let pt = EngineeringPoint::new(Point2D::new(0.0, 0.0), CrsRef::wgs84());
+        let op = BufferOp;
+        let result = op.execute((Box::new(pt), 10.0), OperationParams::default()).unwrap();
+
+        assert_eq!(result.geometry_type(), GeometryType::Polygon);
+        let poly = result.as_any().downcast_ref::<EngineeringPolygon>().unwrap();
+        // Area should be approximately π * r² = 314.15
+        assert!((poly.area() - 314.159).abs() < 1.0);
+    }
+
+    #[test]
+    fn buffer_linestring() {
+        let line = EngineeringLineString::new_2d(vec![
+            Point2D::new(0.0, 0.0),
+            Point2D::new(10.0, 0.0),
+        ], CrsRef::wgs84());
+
+        let result = buffer_linestring(&line, 1.0, 1e-6).unwrap();
+        // Should be a 10x2 rectangle (area = 20)
+        assert!((result.area() - 20.0).abs() < 1.0); // Approximate due to rounded caps
+    }
+}

@@ -1,0 +1,310 @@
+//! Constrained Delaunay triangulation
+
+use super::*;
+use crate::primitives::*;
+use crate::geometries::*;
+use rstar::{RTree, AABB};
+
+/// Triangulation operation
+pub struct TriangulateOp;
+
+impl TriangulateOp {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for TriangulateOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GeometryOperation<(Box<dyn EngineeringGeometry>, Vec<Box<dyn EngineeringGeometry>>), EngineeringTIN> for TriangulateOp {
+    fn name(&self) -> &'static str {
+        "triangulate"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1.0"
+    }
+
+    fn input_requirements(&self) -> OperationRequirements {
+        OperationRequirements {
+            allowed_input_types: vec![GeometryType::Polygon, GeometryType::MultiPolygon],
+            required_crs: None,
+            required_quality: None,
+            required_dimension: Some(Dimension::XY),
+        }
+    }
+
+    fn output_type(&self) -> GeometryType {
+        GeometryType::TIN
+    }
+
+    fn tolerance(&self) -> f64 {
+        tolerance::PLANAR
+    }
+
+    fn execute(&self, input: (Box<dyn EngineeringGeometry>, Vec<Box<dyn EngineeringGeometry>>), params: OperationParams) -> Result<EngineeringTIN, GeometryError> {
+        let (boundary, constraints) = input;
+        let tolerance = params.tolerance;
+
+        match boundary.geometry_type() {
+            GeometryType::Polygon => {
+                let poly = boundary.as_any().downcast_ref::<EngineeringPolygon>().unwrap();
+                let breaklines: Vec<Breakline> = constraints.iter()
+                    .filter_map(|g| g.as_any().downcast_ref::<Breakline>())
+                    .cloned()
+                    .collect();
+                triangulate_polygon(poly, &breaklines, tolerance)
+            }
+            GeometryType::MultiPolygon => {
+                let mpoly = boundary.as_any().downcast_ref::<EngineeringMultiPolygon>().unwrap();
+                let breaklines: Vec<Breakline> = constraints.iter()
+                    .filter_map(|g| g.as_any().downcast_ref::<Breakline>())
+                    .cloned()
+                    .collect();
+                triangulate_multipolygon(mpoly, &breaklines, tolerance)
+            }
+            _ => Err(GeometryError::InvalidInput("Triangulation requires Polygon or MultiPolygon boundary".to_string())),
+        }
+    }
+
+    fn provenance(&self, _input: &(Box<dyn EngineeringGeometry>, Vec<Box<dyn EngineeringGeometry>>), _params: &OperationParams) -> Provenance {
+        Provenance::generated("triangulate", self.version())
+    }
+}
+
+/// Triangulate a polygon with optional breaklines
+pub fn triangulate_polygon(poly: &EngineeringPolygon, breaklines: &[Breakline], tolerance: f64) -> Result<EngineeringTIN, GeometryError> {
+    // Use geo crate's Delaunay triangulation
+    let mut vertices = Vec::new();
+    let mut vertex_map = std::collections::HashMap::new();
+
+    // Add exterior vertices
+    for pt in &poly.exterior {
+        if !vertex_map.contains_key(&(pt.x, pt.y)) {
+            let idx = vertices.len();
+            vertices.push(Point3D::new(pt.x, pt.y, 0.0));
+            vertex_map.insert((pt.x, pt.y), idx);
+        }
+    }
+
+    // Add hole vertices
+    for hole in &poly.holes {
+        for pt in hole {
+            if !vertex_map.contains_key(&(pt.x, pt.y)) {
+                let idx = vertices.len();
+                vertices.push(Point3D::new(pt.x, pt.y, 0.0));
+                vertex_map.insert((pt.x, pt.y), idx);
+            }
+        }
+    }
+
+    // Add breakline vertices
+    for bl in breaklines {
+        for pt in &bl.vertices {
+            let key = (pt.x, pt.y);
+            if !vertex_map.contains_key(&key) {
+                let idx = vertices.len();
+                vertices.push(*pt);
+                vertex_map.insert(key, idx);
+            }
+        }
+    }
+
+    // Build Delaunay triangulation using geo crate
+    let coords: Vec<geo::Coord<f64>> = vertices.iter()
+        .map(|v| geo::Coord { x: v.x, y: v.y })
+        .collect();
+
+    let tri = geo::Delaunay::new(coords.clone())?;
+
+    // Convert triangles
+    let mut triangles = Vec::new();
+    for tri_indices in tri.triangles() {
+        let tri_verts = tri_indices.vertices();
+        let tri_vec = vec![tri_verts.0, tri_verts.1, tri_verts.2];
+        // Check if triangle is inside polygon
+        let centroid = Point2D::new(
+            (coords[tri_vec[0]].x + coords[tri_vec[1]].x + coords[tri_vec[2]].x) / 3.0,
+            (coords[tri_vec[0]].y + coords[tri_vec[1]].y + coords[tri_vec[2]].y) / 3.0,
+        );
+
+        // Check if centroid is inside polygon (and not in holes)
+        if point_in_polygon_simple(&centroid, poly) {
+            // Ensure CCW orientation
+            let a = &vertices[tri_vec[0]];
+            let b = &vertices[tri_vec[1]];
+            let c = &vertices[tri_vec[2]];
+
+            let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+            if area > 0.0 {
+                triangles.push([tri_vec[0] as u32, tri_vec[1] as u32, tri_vec[2] as u32]);
+            } else {
+                triangles.push([tri_vec[1] as u32, tri_vec[0] as u32, tri_vec[2] as u32]);
+            }
+        }
+    }
+
+    Ok(EngineeringTIN::new(vertices, triangles, poly.crs.clone())
+        .with_breaklines(breaklines.to_vec()))
+}
+
+/// Triangulate MultiPolygon
+pub fn triangulate_multipolygon(mpoly: &EngineeringMultiPolygon, breaklines: &[Breakline], tolerance: f64) -> Result<EngineeringTIN, GeometryError> {
+    // Triangulate each polygon and merge
+    let mut all_vertices = Vec::new();
+    let mut all_triangles = Vec::new();
+    let mut vertex_offset = 0;
+
+    for poly in &mpoly.polygons {
+        let tin = triangulate_polygon(poly, breaklines, tolerance)?;
+        all_vertices.extend(tin.vertices);
+        for tri in tin.triangles {
+            all_triangles.push([tri[0] + vertex_offset, tri[1] + vertex_offset, tri[2] + vertex_offset]);
+        }
+        vertex_offset += tin.vertices.len() as u32;
+    }
+
+    Ok(EngineeringTIN::new(all_vertices, all_triangles, mpoly.crs.clone())
+        .with_breaklines(breaklines.to_vec()))
+}
+
+/// Simple point in polygon test (for triangulation)
+fn point_in_polygon_simple(pt: &Point2D, poly: &EngineeringPolygon) -> bool {
+    let mut inside = false;
+    let mut j = poly.exterior.len() - 1;
+    for i in 0..poly.exterior.len() {
+        let pi = &poly.exterior[i];
+        let pj = &poly.exterior[j];
+        if ((pi.y > pt.y) != (pj.y > pt.y))
+            && (pt.x < (pj.x - pi.x) * (pt.y - pi.y) / (pj.y - pi.y) + pi.x)
+        {
+            inside = !inside;
+        }
+        j = i;
+    }
+    if !inside {
+        return false;
+    }
+    for hole in &poly.holes {
+        let mut hole_inside = false;
+        let mut j = hole.len() - 1;
+        for i in 0..hole.len() {
+            let pi = &hole[i];
+            let pj = &hole[j];
+            if ((pi.y > pt.y) != (pj.y > pt.y))
+                && (pt.x < (pj.x - pi.x) * (pt.y - pi.y) / (pj.y - pi.y) + pi.x)
+            {
+                hole_inside = !hole_inside;
+            }
+            j = i;
+        }
+        if hole_inside {
+            return false;
+        }
+    }
+    true
+}
+
+/// Build TIN from point cloud (unconstrained Delaunay)
+pub fn tin_from_points(points: &[Point3D], crs: CrsRef) -> Result<EngineeringTIN, GeometryError> {
+    let coords: Vec<geo::Coord<f64>> = points.iter()
+        .map(|v| geo::Coord { x: v.x, y: v.y })
+        .collect();
+
+    let tri = geo::Delaunay::new(coords)?;
+
+    let mut triangles = Vec::new();
+    for tri_indices in tri.triangles() {
+        let tri_verts = tri_indices.vertices();
+        let tri_vec = vec![tri_verts.0, tri_verts.1, tri_verts.2];
+        let a = &points[tri_vec[0]];
+        let b = &points[tri_vec[1]];
+        let c = &points[tri_vec[2]];
+
+        // Check if triangle is valid (not degenerate)
+        let area = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+        if area.abs() > 1e-12 {
+            if area > 0.0 {
+                triangles.push([tri_vec[0] as u32, tri_vec[1] as u32, tri_vec[2] as u32]);
+            } else {
+                triangles.push([tri_vec[1] as u32, tri_vec[0] as u32, tri_vec[2] as u32]);
+            }
+        }
+    }
+
+    Ok(EngineeringTIN::new(points.to_vec(), triangles, crs))
+}
+
+/// Incremental constrained Delaunay (for breakline enforcement)
+pub fn constrained_delaunay_incremental(
+    vertices: &mut Vec<Point3D>,
+    breaklines: &[Breakline],
+    tolerance: f64,
+) -> Result<Vec<[u32; 3]>, GeometryError> {
+    // This is a placeholder for a full constrained Delaunay implementation
+    // A complete implementation would:
+    // 1. Start with unconstrained Delaunay of all vertices
+    // 2. For each breakline segment, flip edges until segment is in triangulation
+    // 3. Handle intersection of breaklines
+
+    // For now, return unconstrained Delaunay
+    let coords: Vec<geo::Coord<f64>> = vertices.iter()
+        .map(|v| geo::Coord { x: v.x, y: v.y })
+        .collect();
+
+    let tri = geo::Delaunay::new(coords)?;
+
+    let mut triangles = Vec::new();
+    for tri_indices in tri.triangles() {
+        let tri_verts = tri_indices.vertices();
+        triangles.push([tri_verts.0 as u32, tri_verts.1 as u32, tri_verts.2 as u32]);
+    }
+
+    Ok(triangles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::*;
+    use crate::geometries::*;
+
+    #[test]
+    fn triangulate_simple_polygon() {
+        let poly = EngineeringPolygon::from_exterior(vec![
+            Point2D::new(0.0, 0.0),
+            Point2D::new(10.0, 0.0),
+            Point2D::new(10.0, 10.0),
+            Point2D::new(0.0, 10.0),
+            Point2D::new(0.0, 0.0),
+        ]).with_crs(CrsRef::wgs84());
+
+        let tin = triangulate_polygon(&poly, &[], 1e-9).unwrap();
+
+        // Square should produce 2 triangles
+        assert_eq!(tin.triangles.len(), 2);
+        assert_eq!(tin.vertices.len(), 4);
+
+        // Check area
+        let area = super::area::tin_projected_area(&tin);
+        assert!((area - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tin_from_points() {
+        let points = vec![
+            Point3D::new(0.0, 0.0, 0.0),
+            Point3D::new(10.0, 0.0, 0.0),
+            Point3D::new(10.0, 10.0, 0.0),
+            Point3D::new(0.0, 10.0, 0.0),
+            Point3D::new(5.0, 5.0, 5.0),
+        ];
+
+        let tin = tin_from_points(&points, CrsRef::wgs84()).unwrap();
+        assert!(!tin.triangles.is_empty());
+    }
+}

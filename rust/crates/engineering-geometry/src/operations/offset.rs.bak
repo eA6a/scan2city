@@ -1,0 +1,131 @@
+//! Offset curve operations
+
+use super::*;
+use crate::primitives::*;
+use crate::geometries::*;
+
+/// Offset curve operation
+pub struct OffsetCurveOp;
+
+impl OffsetCurveOp {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for OffsetCurveOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GeometryOperation<(Box<dyn EngineeringGeometry>, f64), Box<dyn EngineeringGeometry>> for OffsetCurveOp {
+    fn name(&self) -> &'static str {
+        "offset_curve"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1.0"
+    }
+
+    fn input_requirements(&self) -> OperationRequirements {
+        OperationRequirements {
+            allowed_input_types: vec![GeometryType::LineString, GeometryType::Polyline3D],
+            required_crs: None,
+            required_quality: None,
+            required_dimension: Some(Dimension::XY),
+        }
+    }
+
+    fn output_type(&self) -> GeometryType {
+        GeometryType::LineString
+    }
+
+    fn tolerance(&self) -> f64 {
+        tolerance::BUFFER_BASE
+    }
+
+    fn execute(&self, input: (Box<dyn EngineeringGeometry>, f64), params: OperationParams) -> Result<Box<dyn EngineeringGeometry>, GeometryError> {
+        let (geom, distance) = input;
+        let tolerance = params.tolerance;
+
+        match geom.geometry_type() {
+            GeometryType::LineString | GeometryType::Polyline3D => {
+                let line = geom.as_any().downcast_ref::<EngineeringLineString>().unwrap();
+                Ok(Box::new(offset_linestring(line, distance, tolerance)?))
+            }
+            _ => Err(GeometryError::InvalidInput("Offset requires LineString or Polyline3D".to_string())),
+        }
+    }
+
+    fn provenance(&self, _input: &(Box<dyn EngineeringGeometry>, f64), _params: &OperationParams) -> Provenance {
+        Provenance::generated("offset_curve", self.version())
+    }
+}
+
+/// Offset a LineString (parallel curve)
+pub fn offset_linestring(line: &EngineeringLineString, distance: f64, tolerance: f64) -> Result<EngineeringLineString, GeometryError> {
+    let coords: Vec<Point2D> = line.coords.iter().filter_map(|p| p.as_2d()).collect();
+    if coords.len() < 2 {
+        return Err(GeometryError::InvalidInput("LineString must have at least 2 points".to_string()));
+    }
+
+    let ls = geo::LineString::new(coords.into_iter().map(|p| geo::Coord { x: p.x, y: p.y }).collect());
+
+    // Use geo crate's offset
+    let offset = geo::Offset::offset(&ls, distance)?;
+
+    let new_coords: Vec<Point2D> = offset.coords()
+        .map(|c| Point2D::new(c.x, c.y))
+        .collect();
+
+    Ok(EngineeringLineString::new_2d(new_coords, line.crs.clone()))
+}
+
+/// Offset a Polygon (creates parallel polygon)
+pub fn offset_polygon(poly: &EngineeringPolygon, distance: f64, tolerance: f64) -> Result<EngineeringPolygon, GeometryError> {
+    // Positive distance = outward offset, negative = inward
+    buffer_polygon(poly, distance, tolerance)
+}
+
+/// Offset with miter limit (for sharp corners)
+pub fn offset_with_miter_limit(line: &EngineeringLineString, distance: f64, miter_limit: f64, tolerance: f64) -> Result<EngineeringLineString, GeometryError> {
+    // geo crate doesn't directly support miter limit
+    // Fall back to standard offset
+    offset_linestring(line, distance, tolerance)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::*;
+    use crate::geometries::*;
+
+    #[test]
+    fn offset_parallel_line() {
+        let line = EngineeringLineString::new_2d(vec![
+            Point2D::new(0.0, 0.0),
+            Point2D::new(10.0, 0.0),
+        ], CrsRef::wgs84());
+
+        let offset = offset_linestring(&line, 1.0, 1e-6).unwrap();
+
+        // Should be parallel line at y=1
+        let coords: Vec<Point2D> = offset.coords.iter().filter_map(|p| p.as_2d()).collect();
+        assert!((coords[0].y - 1.0).abs() < 1e-6);
+        assert!((coords[1].y - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn offset_negative() {
+        let line = EngineeringLineString::new_2d(vec![
+            Point2D::new(0.0, 0.0),
+            Point2D::new(10.0, 0.0),
+        ], CrsRef::wgs84());
+
+        let offset = offset_linestring(&line, -1.0, 1e-6).unwrap();
+
+        let coords: Vec<Point2D> = offset.coords.iter().filter_map(|p| p.as_2d()).collect();
+        assert!((coords[0].y + 1.0).abs() < 1e-6);
+    }
+}

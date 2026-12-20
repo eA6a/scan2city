@@ -1,0 +1,90 @@
+{
+  "crs": "EPSG:4326 (WGS84 lon/lat)",
+  "dem": {
+    "cell_m": 1.0,
+    "file": "dem.f32",
+    "format": "float32 little-endian, row-major, first row north; ground elevation in metres (source vertical datum), sampled at cell centres; over water, the water surface",
+    "height": 1441,
+    "local_x0": -959.0,
+    "local_z0": -720.9990234375,
+    "source_north": 5861039.9990234375,
+    "source_west": 1751680.0,
+    "width": 1921
+  },
+  "extent_m": [
+    1921.0,
+    1441.0
+  ],
+  "format": "mpt-gis",
+  "frame": {
+    "origin": {
+      "h": -8.0,
+      "lat": -37.39133612001753,
+      "lon": 174.72431470063765
+    },
+    "projected": {
+      "epsg": 2193,
+      "origin": [
+        1752639.0,
+        5860319.0,
+        -8.0
+      ]
+    },
+    "rotation": -1.0473009121513766
+  },
+  "georeferenced": true,
+  "layers": {
+    "bridges": {
+      "count": 4,
+      "file": "bridges.geojson"
+    },
+    "building_parts": {
+      "count": 1946,
+      "file": "building_parts.geojson"
+    },
+    "buildings": {
+      "count": 692,
+      "file": "buildings.geojson",
+      "footprint_m2": 63199.0,
+      "height_m": {
+        "max": 11.0,
+        "mean": 3.8
+      },
+      "roof_types": {
+        "complex": 39,
+        "flat": 170,
+        "gable": 150,
+        "hip": 39,
+        "mixed": 255,
+        "shed": 39
+      }
+    },
+    "road_centerlines": {
+      "file": "road_centerlines.geojson",
+      "length_km": 8.29,
+      "segments": 159
+    },
+    "roads": {
+      "asphalt_threshold": 0.4,
+      "file": "roads.geojson",
+      "paved_areas": 12,
+      "paved_m2": 3111.0,
+      "road_m2": 73044.0
+    },
+    "trees": {
+      "count": 12258,
+      "file": "trees.geojson"
+    },
+    "water": {
+      "area_m2": 186718.0,
+      "count": 6,
+      "file": "water.geojson"
+    }
+  },
+  "name": "port-waikato",
+  "notes": "Roads come from ground-return intensity and smoothness (ASPRS class 11 when present); water and bridges from the supplier's classes 9 and 17. Check before using for surveying.",
+  "points": 37046469,
+  "preview": "preview.png",
+  "source_epsg": 2193,
+  "version": 1
+}

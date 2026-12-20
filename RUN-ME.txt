@@ -1,0 +1,16 @@
+Master Plan Builder — Cityscape booth app
+==========================================
+
+Run from source (needs Node.js 20+):
+  npm install
+  npm run dev          -> opens the app (Arabic by default; عربي/EN button to switch)
+
+Upload & process LiDAR (LAS/LAZ) for the web, for Android/iPhone, or as GIS data (GeoJSON buildings, roads, trees, water, bridges):
+  npm run mpt:build    (once, needs Rust) then use the "Upload LiDAR data" button in npm run dev / npm run preview
+  Guide: docs/USER_GUIDE.md
+
+Run the ready build with no install (booth PC, offline):
+  cd dist && python3 -m http.server 8080      -> open http://localhost:8080
+  (any static web server works; opening index.html directly from disk will not)
+
+Source: see README.md. Large raw data is not in git: docs/DATA.md.

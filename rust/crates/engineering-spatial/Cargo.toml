@@ -1,0 +1,34 @@
+[package]
+name = "engineering-spatial"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Geospatial reference system: CRS management, coordinate transformation, survey control"
+license = "MIT OR Apache-2.0"
+categories = ["gis", "geospatial", "surveying", "engineering"]
+keywords = ["crs", "projection", "datum", "transformation", "survey", "geodesy"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+chrono = { workspace = true }
+proj = { version = "0.32", features = ["http"], optional = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+default = []
+wasm = []
+proj = ["dep:proj"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+[lib]
+name = "engineering_spatial"
+path = "src/lib.rs"

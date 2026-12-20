@@ -1,0 +1,42 @@
+[package]
+name = "engineering-qaqc"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Quality assurance and quality control for engineering geospatial data: RMSE, checkpoints, ISPRS/ASPRS accuracy validation"
+license = "MIT OR Apache-2.0"
+categories = ["gis", "geospatial", "engineering", "validation"]
+keywords = ["qaqc", "rmse", "checkpoint", "accuracy", "isprs", "asprs", "validation", "quality"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+geo-types = { workspace = true }
+geo = { workspace = true }
+rstar = { workspace = true }
+chrono = { workspace = true }
+ordered-float = { workspace = true }
+approx = { workspace = true }
+engineering-geometry = { path = "../engineering-geometry" }
+engineering-spatial = { path = "../engineering-spatial" }
+engineering-terrain = { path = "../engineering-terrain" }
+engineering-survey = { path = "../engineering-survey" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+default = []
+wasm = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+[lib]
+name = "engineering_qaqc"
+path = "src/lib.rs"

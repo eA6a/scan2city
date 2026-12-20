@@ -1,0 +1,13 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    attributes: { label: What happened, description: "Steps, what you expected, what you got." }
+    validations: { required: true }
+  - type: input
+    attributes: { label: Data, description: "Kind of input (airborne LAZ, mobile mapping, IFC...), size, CRS (EPSG)." }
+  - type: input
+    attributes: { label: Where, description: "Web app (browser + version), mpt CLI or mpt-viewer; OS." }
+  - type: textarea
+    attributes: { label: Logs or screenshots }

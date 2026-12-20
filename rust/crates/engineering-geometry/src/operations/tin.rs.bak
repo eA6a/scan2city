@@ -1,0 +1,480 @@
+//! TIN operations (interpolation, contours, profiles, sections, analysis)
+
+use super::*;
+use crate::primitives::*;
+use crate::geometries::*;
+
+/// TIN interpolation operation
+pub struct TinInterpolateOp;
+
+impl TinInterpolateOp {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for TinInterpolateOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GeometryOperation<(EngineeringTIN, f64, f64), f64> for TinInterpolateOp {
+    fn name(&self) -> &'static str {
+        "tin_interpolate"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1.0"
+    }
+
+    fn input_requirements(&self) -> OperationRequirements {
+        OperationRequirements {
+            allowed_input_types: vec![GeometryType::TIN],
+            required_crs: None,
+            required_quality: None,
+            required_dimension: Some(Dimension::XYZ),
+        }
+    }
+
+    fn output_type(&self) -> GeometryType {
+        GeometryType::Point // Returns f64 (elevation)
+    }
+
+    fn tolerance(&self) -> f64 {
+        tolerance::VERTICAL
+    }
+
+    fn execute(&self, input: (EngineeringTIN, f64, f64), _params: OperationParams) -> Result<f64, GeometryError> {
+        let (tin, x, y) = input;
+        tin_interpolate(&tin, x, y)
+    }
+
+    fn provenance(&self, _input: &(EngineeringTIN, f64, f64), _params: &OperationParams) -> Provenance {
+        Provenance::generated("tin_interpolate", self.version())
+    }
+}
+
+/// Barycentric interpolation in TIN
+pub fn tin_interpolate(tin: &EngineeringTIN, x: f64, y: f64) -> Result<f64, GeometryError> {
+    // Find containing triangle using spatial index (R-tree)
+    // For now, linear search
+    for tri in &tin.triangles {
+        let a = &tin.vertices[tri[0] as usize];
+        let b = &tin.vertices[tri[1] as usize];
+        let c = &tin.vertices[tri[2] as usize];
+
+        if point_in_triangle_2d(x, y, a, b, c) {
+            return Ok(interpolate_barycentric(x, y, a, b, c));
+        }
+    }
+
+    // If not found in any triangle, try nearest neighbor
+    // (point is outside convex hull)
+    nearest_neighbor_interpolation(&tin, x, y)
+}
+
+/// Check if point is in triangle (2D)
+fn point_in_triangle_2d(x: f64, y: f64, a: &Point3D, b: &Point3D, c: &Point3D) -> bool {
+    // Barycentric technique
+    let denom = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+    if denom.abs() < 1e-12 {
+        return false;
+    }
+
+    let l1 = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / denom;
+    let l2 = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / denom;
+    let l3 = 1.0 - l1 - l2;
+
+    l1 >= -1e-9 && l2 >= -1e-9 && l3 >= -1e-9
+}
+
+/// Barycentric interpolation
+fn interpolate_barycentric(x: f64, y: f64, a: &Point3D, b: &Point3D, c: &Point3D) -> f64 {
+    let denom = (b.y - c.y) * (a.x - c.x) + (c.x - b.x) * (a.y - c.y);
+    let l1 = ((b.y - c.y) * (x - c.x) + (c.x - b.x) * (y - c.y)) / denom;
+    let l2 = ((c.y - a.y) * (x - c.x) + (a.x - c.x) * (y - c.y)) / denom;
+    let l3 = 1.0 - l1 - l2;
+
+    l1 * a.z + l2 * b.z + l3 * c.z
+}
+
+/// Nearest neighbor fallback
+fn nearest_neighbor_interpolation(tin: &EngineeringTIN, x: f64, y: f64) -> Result<f64, GeometryError> {
+    let mut min_dist = f64::INFINITY;
+    let mut nearest_z = 0.0;
+
+    for v in &tin.vertices {
+        let dx = v.x - x;
+        let dy = v.y - y;
+        let dist = dx * dx + dy * dy;
+        if dist < min_dist {
+            min_dist = dist;
+            nearest_z = v.z;
+        }
+    }
+
+    if min_dist == f64::INFINITY {
+        Err(GeometryError::ComputationFailed("TIN has no vertices".to_string()))
+    } else {
+        Ok(nearest_z)
+    }
+}
+
+/// Natural neighbor interpolation (Sibson)
+pub fn tin_natural_neighbor_interpolation(tin: &EngineeringTIN, x: f64, y: f64) -> Result<f64, GeometryError> {
+    // Placeholder - would require Voronoi diagram
+    // Fall back to barycentric
+    tin_interpolate(tin, x, y)
+}
+
+/// Contour generation
+pub fn tin_contours(tin: &EngineeringTIN, interval: f64, min_z: f64, max_z: f64) -> Result<Vec<EngineeringLineString>, GeometryError> {
+    let mut contours = Vec::new();
+
+    let start = (min_z / interval).floor() * interval;
+    let mut z = start;
+
+    while z <= max_z {
+        let contour_lines = extract_contour_at_z(tin, z)?;
+        for line in contour_lines {
+            if line.coords.len() >= 2 {
+                contours.push(line);
+            }
+        }
+        z += interval;
+    }
+
+    Ok(contours)
+}
+
+fn extract_contour_at_z(tin: &EngineeringTIN, z: f64) -> Result<Vec<EngineeringLineString>, GeometryError> {
+    let mut segments = Vec::new();
+
+    // Find all triangle edges that cross the contour level
+    for tri in &tin.triangles {
+        let a = &tin.vertices[tri[0] as usize];
+        let b = &tin.vertices[tri[1] as usize];
+        let c = &tin.vertices[tri[2] as usize];
+
+        let edges = [(a, b), (b, c), (c, a)];
+        for (v1, v2) in edges {
+            if (v1.z - z) * (v2.z - z) < 0.0 {
+                // Edge crosses contour
+                let t = (z - v1.z) / (v2.z - v1.z);
+                let x = v1.x + t * (v2.x - v1.x);
+                let y = v1.y + t * (v2.y - v1.y);
+                segments.push((Point2D::new(x, y), z));
+            }
+        }
+    }
+
+    // Connect segments into lines (simplified)
+    let lines = connect_contour_segments(segments)?;
+    Ok(lines)
+}
+
+fn connect_contour_segments(segments: Vec<(Point2D, f64)>) -> Result<Vec<EngineeringLineString>, GeometryError> {
+    // Simplified: group by Z and connect nearby endpoints
+    let mut lines = Vec::new();
+    let mut used = vec![false; segments.len()];
+
+    for i in 0..segments.len() {
+        if used[i] {
+            continue;
+        }
+
+        let mut line_coords = vec![segments[i].0];
+        used[i] = true;
+        let z = segments[i].1;
+
+        // Extend forward
+        let mut current = segments[i].0;
+        loop {
+            let mut best_idx = None;
+            let mut best_dist = f64::INFINITY;
+            for j in 0..segments.len() {
+                if used[j] || (segments[j].1 - z).abs() > 1e-9 {
+                    continue;
+                }
+                let dist = current.distance_to(&segments[j].0);
+                if dist < best_dist && dist < 1e-6 {
+                    best_dist = dist;
+                    best_idx = Some(j);
+                }
+            }
+            if let Some(idx) = best_idx {
+                line_coords.push(segments[idx].0);
+                current = segments[idx].0;
+                used[idx] = true;
+            } else {
+                break;
+            }
+        }
+
+        if line_coords.len() >= 2 {
+            lines.push(EngineeringLineString::new_2d(line_coords, tin.crs.clone()));
+        }
+    }
+
+    Ok(lines)
+}
+
+/// Slope and aspect analysis
+pub fn tin_slope_aspect(tin: &EngineeringTIN) -> Result<(Vec<f64>, Vec<f64>), GeometryError> {
+    let mut slopes = Vec::with_capacity(tin.triangles.len());
+    let mut aspects = Vec::with_capacity(tin.triangles.len());
+
+    for tri in &tin.triangles {
+        let a = &tin.vertices[tri[0] as usize];
+        let b = &tin.vertices[tri[1] as usize];
+        let c = &tin.vertices[tri[2] as usize];
+
+        // Normal vector
+        let ab = Point3D::new(b.x - a.x, b.y - a.y, b.z - a.z);
+        let ac = Point3D::new(c.x - a.x, c.y - a.y, c.z - a.z);
+        let normal = Point3D::new(
+            ab.y * ac.z - ab.z * ac.y,
+            ab.z * ac.x - ab.x * ac.z,
+            ab.x * ac.y - ab.y * ac.x,
+        );
+
+        let normal_len = (normal.x * normal.x + normal.y * normal.y + normal.z * normal.z).sqrt();
+        if normal_len < 1e-12 {
+            slopes.push(0.0);
+            aspects.push(0.0);
+            continue;
+        }
+
+        // Slope (angle from horizontal)
+        let slope = (normal.z / normal_len).acos();
+        slopes.push(slope);
+
+        // Aspect (direction of steepest descent, degrees from north)
+        let aspect = (-normal.y).atan2(-normal.x).to_degrees();
+        let aspect = if aspect < 0.0 { aspect + 360.0 } else { aspect };
+        aspects.push(aspect);
+    }
+
+    Ok((slopes, aspects))
+}
+
+/// Longitudinal profile along a line
+pub fn tin_profile(tin: &EngineeringTIN, line: &EngineeringLineString, station_interval: f64) -> Result<Vec<(f64, f64)>, GeometryError> {
+    let coords: Vec<Point2D> = line.coords.iter().filter_map(|p| p.as_2d()).collect();
+    if coords.len() < 2 {
+        return Err(GeometryError::InvalidInput("Profile line must have at least 2 points".to_string()));
+    }
+
+    // Compute cumulative distances along line
+    let mut distances = vec![0.0];
+    for i in 1..coords.len() {
+        distances.push(distances[i - 1] + coords[i - 1].distance_to(&coords[i]));
+    }
+    let total_length = distances.last().copied().unwrap_or(0.0);
+
+    // Sample at intervals
+    let mut profile = Vec::new();
+    let mut station = 0.0;
+    while station <= total_length {
+        // Find segment containing this station
+        let seg_idx = distances.iter().position(|&d| d >= station).unwrap_or(coords.len() - 1).min(coords.len() - 2).max(1);
+        let seg_start = distances[seg_idx - 1];
+        let seg_end = distances[seg_idx];
+        let t = if seg_end > seg_start {
+            (station - seg_start) / (seg_end - seg_start)
+        } else {
+            0.0
+        };
+
+        let x = coords[seg_idx - 1].x + t * (coords[seg_idx].x - coords[seg_idx - 1].x);
+        let y = coords[seg_idx - 1].y + t * (coords[seg_idx].y - coords[seg_idx - 1].y);
+
+        let z = tin_interpolate(tin, x, y).unwrap_or(f64::NAN);
+        profile.push((station, z));
+
+        station += station_interval;
+    }
+
+    Ok(profile)
+}
+
+/// Cross-section perpendicular to a centerline
+pub fn tin_cross_section(tin: &EngineeringTIN, centerline: &EngineeringLineString, station: f64, width: f64, num_points: usize) -> Result<Vec<(f64, f64)>, GeometryError> {
+    let coords: Vec<Point2D> = centerline.coords.iter().filter_map(|p| p.as_2d()).collect();
+    if coords.len() < 2 {
+        return Err(GeometryError::InvalidInput("Centerline must have at least 2 points".to_string()));
+    }
+
+    // Find station location and direction
+    let mut distances = vec![0.0];
+    for i in 1..coords.len() {
+        distances.push(distances[i - 1] + coords[i - 1].distance_to(&coords[i]));
+    }
+
+    let seg_idx = distances.iter().position(|&d| d >= station).unwrap_or(coords.len() - 1).min(coords.len() - 2).max(1);
+    let seg_start = &coords[seg_idx - 1];
+    let seg_end = &coords[seg_idx];
+
+    // Direction vector along centerline
+    let dx = seg_end.x - seg_start.x;
+    let dy = seg_end.y - seg_start.y;
+    let len = (dx * dx + dy * dy).sqrt();
+    if len < 1e-12 {
+        return Err(GeometryError::ComputationFailed("Centerline segment too short".to_string()));
+    }
+
+    // Perpendicular direction (rotate 90° CCW)
+    let px = -dy / len;
+    let py = dx / len;
+
+    // Station point
+    let seg_start_dist = distances[seg_idx - 1];
+    let t = if station > seg_start_dist {
+        (station - seg_start_dist) / (distances[seg_idx] - seg_start_dist)
+    } else {
+        0.0
+    };
+    let station_x = seg_start.x + t * dx;
+    let station_y = seg_start.y + t * dy;
+
+    // Sample cross-section
+    let half_width = width / 2.0;
+    let mut section = Vec::with_capacity(num_points);
+
+    for i in 0..num_points {
+        let offset = -half_width + (i as f64 / (num_points - 1) as f64) * width;
+        let x = station_x + offset * px;
+        let y = station_y + offset * py;
+        let z = tin_interpolate(tin, x, y).unwrap_or(f64::NAN);
+        section.push((offset, z));
+    }
+
+    Ok(section)
+}
+
+/// Cut/fill volume between two surfaces
+pub fn surface_volume_cut_fill(existing: &EngineeringTIN, design: &EngineeringTIN, boundary: &EngineeringPolygon) -> Result<CutFillResult, GeometryError> {
+    // Sample grid over boundary
+    let bbox = boundary.bbox();
+    let cell_size = 1.0; // 1m grid
+
+    let nx = ((bbox.max_x - bbox.min_x) / cell_size).ceil() as usize;
+    let ny = ((bbox.max_y - bbox.min_y) / cell_size).ceil() as usize;
+
+    let mut cut_volume = 0.0;
+    let mut fill_volume = 0.0;
+    let mut cut_area = 0.0;
+    let mut fill_area = 0.0;
+
+    for i in 0..nx {
+        for j in 0..ny {
+            let x = bbox.min_x + (i as f64 + 0.5) * cell_size;
+            let y = bbox.min_y + (j as f64 + 0.5) * cell_size;
+
+            if !boundary.contains_point_2d(&Point2D::new(x, y)) {
+                continue;
+            }
+
+            let z_existing = tin_interpolate(existing, x, y).unwrap_or(f64::NAN);
+            let z_design = tin_interpolate(design, x, y).unwrap_or(f64::NAN);
+
+            if z_existing.is_nan() || z_design.is_nan() {
+                continue;
+            }
+
+            let diff = z_design - z_existing;
+            let cell_area = cell_size * cell_size;
+
+            if diff > 0.0 {
+                fill_volume += diff * cell_area;
+                fill_area += cell_area;
+            } else {
+                cut_volume += diff.abs() * cell_area;
+                cut_area += cell_area;
+            }
+        }
+    }
+
+    Ok(CutFillResult {
+        cut_volume,
+        fill_volume,
+        net_volume: fill_volume - cut_volume,
+        cut_area,
+        fill_area,
+        total_area: cut_area + fill_area,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CutFillResult {
+    pub cut_volume: f64,
+    pub fill_volume: f64,
+    pub net_volume: f64,
+    pub cut_area: f64,
+    pub fill_area: f64,
+    pub total_area: f64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::*;
+    use crate::geometries::*;
+
+    #[test]
+    fn tin_interpolate_barycentric() {
+        let tin = EngineeringTIN::new(
+            vec![
+                Point3D::new(0.0, 0.0, 0.0),
+                Point3D::new(10.0, 0.0, 10.0),
+                Point3D::new(0.0, 10.0, 5.0),
+            ],
+            vec![[0, 1, 2]],
+            CrsRef::wgs84(),
+        );
+
+        // Centroid of triangle
+        let z = tin_interpolate(&tin, 10.0/3.0, 10.0/3.0).unwrap();
+        // Expected: (0 + 10 + 5) / 3 = 5
+        assert!((z - 5.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn slope_aspect_flat() {
+        let tin = EngineeringTIN::new(
+            vec![
+                Point3D::new(0.0, 0.0, 10.0),
+                Point3D::new(10.0, 0.0, 10.0),
+                Point3D::new(0.0, 10.0, 10.0),
+            ],
+            vec![[0, 1, 2]],
+            CrsRef::wgs84(),
+        );
+
+        let (slopes, aspects) = tin_slope_aspect(&tin).unwrap();
+        assert!((slopes[0] - 0.0).abs() < 1e-6); // Flat = 0 slope
+    }
+
+    #[test]
+    fn profile_along_line() {
+        let tin = EngineeringTIN::new(
+            vec![
+                Point3D::new(0.0, 0.0, 0.0),
+                Point3D::new(10.0, 0.0, 5.0),
+                Point3D::new(10.0, 10.0, 10.0),
+                Point3D::new(0.0, 10.0, 5.0),
+            ],
+            vec![[0, 1, 2], [0, 2, 3]],
+            CrsRef::wgs84(),
+        );
+
+        let line = EngineeringLineString::new_2d(vec![
+            Point2D::new(0.0, 5.0),
+            Point2D::new(10.0, 5.0),
+        ], CrsRef::wgs84());
+
+        let profile = tin_profile(&tin, &line, 1.0).unwrap();
+        assert_eq!(profile.len(), 11); // 0, 1, 2, ..., 10
+    }
+}

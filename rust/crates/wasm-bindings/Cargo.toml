@@ -1,0 +1,30 @@
+[package]
+name = "master-plan-wasm"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+master-plan-core = { path = "../master-plan-core" }
+geometry-engine = { path = "../geometry-engine" }
+mesh-generator = { path = "../mesh-generator" }
+mpt-format = { path = "../mpt-format" }
+mpt-runtime = { path = "../mpt-runtime" }
+mpt-lod2 = { path = "../mpt-lod2" }
+serde_json = { workspace = true }
+wasm-bindgen = { workspace = true }
+engineering-geometry = { path = "../engineering-geometry" }
+engineering-terrain = { path = "../engineering-terrain" }
+engineering-qaqc = { path = "../engineering-qaqc" }
+engineering-spatial = { path = "../engineering-spatial" }
+engineering-survey = { path = "../engineering-survey" }
+engineering-features = { path = "../engineering-features" }
+# without GeoPackage: SQLite is C code
+engineering-interop = { path = "../engineering-interop", default-features = false }
+serde = { workspace = true, features = ["derive"] }
+# uuid v4 ids and chrono clocks in the engineering crates need the browser's crypto / Date on wasm32.
+uuid = { workspace = true, features = ["js"] }
+chrono = { workspace = true, features = ["wasmbind"] }

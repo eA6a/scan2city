@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "site": "port-waikato",
+  "_howto": "Add older imagery as another raster epoch: {id, date, label, kind:'raster', source:{type:'raster', tiles:[...], tileSize:256}} or a local image {type:'image', url, coordinates}. Older LINZ aerials: pick the dataset on https://basemaps.linz.govt.nz (e.g. a waikato-rural-20xx layer) and use https://basemaps.linz.govt.nz/v1/tiles/<layer>/WebMercatorQuad/{z}/{x}/{y}.webp?api=<key>. Attribution must stay 'Toitu Te Whenua LINZ, CC BY 4.0'. Epochs are sorted by date.",
+  "epochs": [
+    {
+      "id": "osm-now",
+      "date": "2026-12-08",
+      "label": { "en": "OSM basemap (current)", "ar": "خريطة OSM (حالية)" },
+      "kind": "raster",
+      "source": { "type": "raster", "tiles": ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"], "tileSize": 256, "maxzoom": 19 },
+      "attribution": "© OpenStreetMap contributors"
+    },
+    {
+      "id": "pipeline-preview",
+      "date": "2026-12-08",
+      "label": { "en": "Pipeline preview render", "ar": "معاينة المعالجة" },
+      "kind": "raster",
+      "source": { "type": "image", "url": "preview.png", "coordinates": [[174.7110, -37.3840], [174.7375, -37.3840], [174.7375, -37.3995], [174.7110, -37.3995]] },
+      "attribution": "Derived from LINZ data, CC BY 4.0"
+    },
+    {
+      "id": "linz-outlines-2021",
+      "date": "2021-01-24",
+      "label": { "en": "LINZ building outlines (2021-24 aerials)", "ar": "مخططات مباني LINZ (صور 2021-24)" },
+      "kind": "vector",
+      "source": { "type": "geojson", "data": "linz/outlines.geojson" },
+      "idKey": "building_id",
+      "attribution": "Toitū Te Whenua LINZ, NZ Building Outlines, CC BY 4.0"
+    },
+    {
+      "id": "lidar-buildings",
+      "date": "2026-12-08",
+      "label": { "en": "LiDAR buildings (pipeline)", "ar": "مباني LiDAR (المعالجة)" },
+      "kind": "vector",
+      "source": { "type": "geojson", "data": "buildings.geojson" },
+      "idKey": "id",
+      "attribution": "Derived from LINZ LiDAR, CC BY 4.0"
+    }
+  ]
+}

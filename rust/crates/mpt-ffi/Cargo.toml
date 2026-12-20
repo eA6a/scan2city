@@ -1,0 +1,17 @@
+[package]
+name = "mpt-ffi"
+description = "C ABI over the MPT3D decoder and runtime, for the MapLibre Native layers on iOS (XCFramework) and Android (JNI .so)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "mpt"
+# staticlib: linked into the iOS XCFramework; cdylib: libmpt.so for Android; rlib: tests
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[dependencies]
+mpt-format = { path = "../mpt-format" }
+mpt-runtime = { path = "../mpt-runtime" }
+mpt-lod2 = { path = "../mpt-lod2", features = ["mlt"] }
+serde_json = { workspace = true }

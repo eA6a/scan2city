@@ -1,0 +1,92 @@
+{
+  "bounds": [
+    174.7134926,
+    -37.39795670000003,
+    174.73505439999997,
+    -37.385712200000015
+  ],
+  "center": [
+    174.72427349999998,
+    -37.39183445000002,
+    16
+  ],
+  "encoding": "mlt",
+  "format": "mlt",
+  "maxzoom": 16,
+  "minzoom": 13,
+  "mpt": {
+    "extent": 8192,
+    "max_features": 2000,
+    "max_vertices": 60000,
+    "order": "importance-tier, hilbert",
+    "whole_features": true,
+    "zooms": [
+      {
+        "bytes": 193713,
+        "features": 2589,
+        "max_tile_bytes": 138711,
+        "thinned": [],
+        "tiles": 2,
+        "zoom": 13
+      },
+      {
+        "bytes": 203103,
+        "features": 2578,
+        "max_tile_bytes": 145142,
+        "thinned": [],
+        "tiles": 3,
+        "zoom": 14
+      },
+      {
+        "bytes": 215063,
+        "features": 2681,
+        "max_tile_bytes": 88573,
+        "thinned": [],
+        "tiles": 6,
+        "zoom": 15
+      },
+      {
+        "bytes": 220266,
+        "features": 2672,
+        "max_tile_bytes": 44956,
+        "thinned": [],
+        "tiles": 12,
+        "zoom": 16
+      }
+    ]
+  },
+  "name": "buildings",
+  "scheme": "xyz",
+  "tilejson": "3.0.0",
+  "tiles": [
+    "{z}/{x}/{y}.mlt"
+  ],
+  "vector_layers": [
+    {
+      "fields": {
+        "floors_est": "Number",
+        "footprint_m2": "Number",
+        "ground_elev_m": "Number",
+        "height": "Number",
+        "height_m": "Number",
+        "id": "Number",
+        "min_height": "Number",
+        "orientation_deg": "Number",
+        "part": "Number",
+        "points": "Number",
+        "roof:angle": "Number",
+        "roof:direction": "Number",
+        "roof:fit_rmse": "Number",
+        "roof:height": "Number",
+        "roof:shape": "String",
+        "roof_planes": "Number",
+        "roof_top_elev_m": "Number",
+        "roof_type": "String",
+        "source": "String"
+      },
+      "id": "buildings",
+      "maxzoom": 16,
+      "minzoom": 13
+    }
+  ]
+}

@@ -1,0 +1,225 @@
+//! Geometry simplification (Douglas-Peucker, Visvalingam)
+
+use super::*;
+use crate::primitives::*;
+use crate::geometries::*;
+
+/// Simplify operation
+pub struct SimplifyOp;
+
+impl SimplifyOp {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for SimplifyOp {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl GeometryOperation<Box<dyn EngineeringGeometry>, Box<dyn EngineeringGeometry>> for SimplifyOp {
+    fn name(&self) -> &'static str {
+        "simplify"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.1.0"
+    }
+
+    fn input_requirements(&self) -> OperationRequirements {
+        OperationRequirements {
+            allowed_input_types: vec![
+                GeometryType::LineString,
+                GeometryType::Polygon,
+                GeometryType::MultiPolygon,
+            ],
+            required_crs: None,
+            required_quality: None,
+            required_dimension: Some(Dimension::XY),
+        }
+    }
+
+    fn output_type(&self) -> GeometryType {
+        GeometryType::LineString // or Polygon
+    }
+
+    fn tolerance(&self) -> f64 {
+        tolerance::PLANAR
+    }
+
+    fn execute(&self, input: Box<dyn EngineeringGeometry>, params: OperationParams) -> Result<Box<dyn EngineeringGeometry>, GeometryError> {
+        let tolerance = params.tolerance.max(tolerance::PLANAR);
+
+        match input.geometry_type() {
+            GeometryType::LineString | GeometryType::Polyline3D => {
+                let line = input.as_any().downcast_ref::<EngineeringLineString>().unwrap();
+                Ok(Box::new(simplify_linestring(line, tolerance)?))
+            }
+            GeometryType::Polygon => {
+                let poly = input.as_any().downcast_ref::<EngineeringPolygon>().unwrap();
+                Ok(Box::new(simplify_polygon(poly, tolerance)?))
+            }
+            GeometryType::MultiPolygon => {
+                let mpoly = input.as_any().downcast_ref::<EngineeringMultiPolygon>().unwrap();
+                Ok(Box::new(simplify_multipolygon(mpoly, tolerance)?))
+            }
+            _ => Err(GeometryError::InvalidInput("Simplify not supported for this geometry type".to_string())),
+        }
+    }
+
+    fn provenance(&self, _input: &Box<dyn EngineeringGeometry>, _params: &OperationParams) -> Provenance {
+        Provenance::generated("simplify", self.version())
+    }
+}
+
+/// Douglas-Peucker simplification for LineString
+pub fn simplify_linestring(line: &EngineeringLineString, tolerance: f64) -> Result<EngineeringLineString, GeometryError> {
+    let coords: Vec<Point2D> = line.coords.iter().filter_map(|p| p.as_2d()).collect();
+    if coords.len() < 3 {
+        return Ok(line.clone());
+    }
+
+    let ls = geo::LineString::new(coords.into_iter().map(|p| geo::Coord { x: p.x, y: p.y }).collect());
+
+    // Use geo crate's simplify (Douglas-Peucker)
+    let simplified = geo::Simplify::simplify(&ls, tolerance);
+
+    let new_coords: Vec<Point2D> = simplified.coords()
+        .map(|c| Point2D::new(c.x, c.y))
+        .collect();
+
+    // Ensure we keep at least start and end points
+    if new_coords.len() >= 2 {
+        Ok(EngineeringLineString::new_2d(new_coords, line.crs.clone()))
+    } else {
+        Err(GeometryError::ComputationFailed("Simplification produced less than 2 points".to_string()))
+    }
+}
+
+/// Simplify Polygon (preserves topology)
+pub fn simplify_polygon(poly: &EngineeringPolygon, tolerance: f64) -> Result<EngineeringPolygon, GeometryError> {
+    // Use geo crate's simplify_preserve_topology for polygons
+    let geo_poly = super::boolean::to_geo_polygon(poly)?;
+    let simplified = geo::Simplify::simplify(&geo_poly, tolerance);
+    super::boolean::from_geo_geometry(simplified, poly.crs.clone())
+        .and_then(|g| g.as_any().downcast::<EngineeringPolygon>()
+            .map(|b| *b)
+            .map_err(|_| GeometryError::ComputationFailed("Simplify produced non-polygon".to_string())))
+}
+
+/// Simplify MultiPolygon
+pub fn simplify_multipolygon(mpoly: &EngineeringMultiPolygon, tolerance: f64) -> Result<EngineeringMultiPolygon, GeometryError> {
+    let geo_mpoly = super::boolean::to_geo_multipolygon(mpoly)?;
+    let simplified = geo::Simplify::simplify(&geo_mpoly, tolerance);
+    match simplified {
+        geo::Geometry::MultiPolygon(mp) => super::boolean::from_geo_multipolygon(mp, mpoly.crs.clone()),
+        geo::Geometry::Polygon(p) => Ok(EngineeringMultiPolygon::new(vec![super::boolean::from_geo_polygon(p, mpoly.crs.clone())?], mpoly.crs.clone())),
+        _ => Err(GeometryError::ComputationFailed("Simplify produced unexpected geometry type".to_string())),
+    }
+}
+
+/// Visvalingam-Whyatt simplification (alternative to Douglas-Peucker)
+pub fn simplify_visvalingam(line: &EngineeringLineString, tolerance: f64) -> Result<EngineeringLineString, GeometryError> {
+    let coords: Vec<Point2D> = line.coords.iter().filter_map(|p| p.as_2d()).collect();
+    if coords.len() < 3 {
+        return Ok(line.clone());
+    }
+
+    // Compute effective area for each point
+    struct PointWithArea {
+        point: Point2D,
+        area: f64,
+        index: usize,
+    }
+
+    let mut points: Vec<PointWithArea> = Vec::new();
+    for (i, pt) in coords.iter().enumerate() {
+        let area = if i == 0 || i == coords.len() - 1 {
+            f64::INFINITY // Always keep endpoints
+        } else {
+            triangle_area(&coords[i - 1], pt, &coords[i + 1])
+        };
+        points.push(PointWithArea { point: *pt, area, index: i });
+    }
+
+    // Sort by area and remove smallest until tolerance met
+    points.sort_by(|a, b| a.area.partial_cmp(&b.area).unwrap());
+
+    let mut to_remove = Vec::new();
+    for p in &points {
+        if p.area < tolerance {
+            to_remove.push(p.index);
+        } else {
+            break;
+        }
+    }
+
+    // Keep points not marked for removal, preserving order
+    let new_coords: Vec<Point2D> = coords.iter().enumerate()
+        .filter(|(i, _)| !to_remove.contains(i))
+        .map(|(_, pt)| *pt)
+        .collect();
+
+    if new_coords.len() >= 2 {
+        Ok(EngineeringLineString::new_2d(new_coords, line.crs.clone()))
+    } else {
+        Err(GeometryError::ComputationFailed("Simplification produced less than 2 points".to_string()))
+    }
+}
+
+fn triangle_area(a: &Point2D, b: &Point2D, c: &Point2D) -> f64 {
+    ((a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y)) / 2.0).abs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::primitives::*;
+    use crate::geometries::*;
+
+    #[test]
+    fn simplify_straight_line() {
+        // Line with many collinear points
+        let mut coords = Vec::new();
+        for i in 0..100 {
+            coords.push(Point2D::new(i as f64 * 0.1, 0.0));
+        }
+        let line = EngineeringLineString::new_2d(coords, CrsRef::wgs84());
+
+        let simplified = simplify_linestring(&line, 1e-6).unwrap();
+        // Should keep only start and end
+        assert_eq!(simplified.coords.len(), 2);
+    }
+
+    #[test]
+    fn simplify_preserves_angles() {
+        let line = EngineeringLineString::new_2d(vec![
+            Point2D::new(0.0, 0.0),
+            Point2D::new(1.0, 0.0),
+            Point2D::new(2.0, 0.0),
+            Point2D::new(2.0, 1.0),
+            Point2D::new(2.0, 2.0),
+        ], CrsRef::wgs84());
+
+        let simplified = simplify_linestring(&line, 0.5).unwrap();
+        // Should keep the corner
+        assert!(simplified.coords.len() >= 4);
+    }
+
+    #[test]
+    fn visvalingam_preserves_endpoints() {
+        let line = EngineeringLineString::new_2d(vec![
+            Point2D::new(0.0, 0.0),
+            Point2D::new(0.1, 0.01),
+            Point2D::new(0.2, 0.0),
+            Point2D::new(0.3, -0.01),
+            Point2D::new(1.0, 0.0),
+        ], CrsRef::wgs84());
+
+        let simplified = simplify_visvalingam(&line, 0.001).unwrap();
+        assert_eq!(simplified.coords.first(), Some(&Point2D::new(0.0, 0.0)));
+        assert_eq!(simplified.coords.last(), Some(&Point2D::new(1.0, 0.0)));
+    }
+}

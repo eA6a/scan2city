@@ -1,0 +1,15 @@
+[package]
+name = "mpt-lod2"
+description = "LoD2 buildings from footprints and roof attributes: weighted straight skeleton, roof and wall generator, MLT tiles, shared by web (WASM), iOS and Android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde_json = { workspace = true }
+earcutr = "0.5"
+
+mlt-core = { version = "0.25.1", optional = true }
+
+[features]
+mlt = ["dep:mlt-core"]

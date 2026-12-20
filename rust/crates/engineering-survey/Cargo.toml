@@ -1,0 +1,37 @@
+[package]
+name = "engineering-survey"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Survey and CAD tools: traverse, COGO, alignments, control points"
+license = "MIT OR Apache-2.0"
+categories = ["geometry", "gis", "engineering", "surveying"]
+keywords = ["surveying", "cogo", "traverse", "alignment", "cad", "engineering"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+thiserror = { workspace = true }
+geo-types = { workspace = true }
+geo = { workspace = true }
+rstar = { workspace = true }
+ordered-float = { workspace = true }
+approx = { workspace = true }
+chrono = { workspace = true }
+bitflags = { workspace = true }
+engineering-geometry = { path = "../engineering-geometry" }
+engineering-spatial = { path = "../engineering-spatial" }
+engineering-terrain = { path = "../engineering-terrain" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+
+[features]
+default = []
+wasm = []
+
+[profile.release]
+opt-level = "s"
+lto = true

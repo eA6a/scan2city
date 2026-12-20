@@ -1,0 +1,23 @@
+[package]
+name = "mpt-viewer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+wgpu = { workspace = true }
+wgpu-utils = { workspace = true }
+bytemuck = { workspace = true }
+glam = { workspace = true }
+pollster = "0.3"
+winit = { version = "0.30", features = ["serde"] }
+mpt-runtime = { path = "../mpt-runtime" }
+mpt-format = { path = "../mpt-format" }
+rendering-engine = { path = "../rendering-engine" }
+engineering-geometry = { path = "../engineering-geometry" }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+anyhow = "1.0"
+image = "0.25"
+egui = "0.29"
+egui-winit = "0.29"
+egui-wgpu = "0.29"

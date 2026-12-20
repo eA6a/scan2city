@@ -1,0 +1,10 @@
+[package]
+name = "mpt-runtime"
+description = "MPT3D streaming runtime shared by web (WASM), iOS and Android: LOD selection, load scheduling, memory budget, georeference and picking"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+mpt-format = { path = "../mpt-format" }
+serde_json = { workspace = true }

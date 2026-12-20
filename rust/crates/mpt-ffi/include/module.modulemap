@@ -1,0 +1,4 @@
+module MptCore {
+  header "mpt.h"
+  export *
+}

@@ -1,0 +1,52 @@
+[package]
+name = "engineering-interop"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Interoperability: LandXML, IFC, CityGML, GeoPackage import/export for engineering geospatial data"
+license = "MIT OR Apache-2.0"
+categories = ["gis", "geospatial", "engineering", "interoperability"]
+keywords = ["landxml", "ifc", "citygml", "geopackage", "import", "export", "interoperability"]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v4", "serde"] }
+geo-types = { workspace = true }
+geo = { workspace = true }
+rstar = { workspace = true }
+chrono = { workspace = true }
+ordered-float = { workspace = true }
+approx = { workspace = true }
+earcutr = "0.5"
+quick-xml = { version = "0.31", features = ["serialize"] }
+zip = { version = "0.6", features = ["deflate"], optional = true }
+gdal = { version = "0.19", optional = true, features = ["ndarray"] }
+rusqlite = { version = "0.31", features = ["bundled"], optional = true }
+engineering-geometry = { path = "../engineering-geometry" }
+engineering-spatial = { path = "../engineering-spatial" }
+engineering-terrain = { path = "../engineering-terrain" }
+engineering-survey = { path = "../engineering-survey" }
+engineering-features = { path = "../engineering-features" }
+engineering-qaqc = { path = "../engineering-qaqc" }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+serde_json = { workspace = true }
+
+[features]
+default = ["geopackage"]
+# SQLite / zip are C code: off for wasm32
+geopackage = ["dep:rusqlite", "dep:zip"]
+gdal = ["dep:gdal"]
+wasm = []
+
+[profile.release]
+opt-level = "s"
+lto = true
+
+[lib]
+name = "engineering_interop"
+path = "src/lib.rs"

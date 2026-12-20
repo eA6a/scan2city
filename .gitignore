@@ -1,0 +1,55 @@
+# ── dependencies & build output ──
+node_modules/
+dist/
+rust/target/
+*.tsbuildinfo
+mobile/**/build/
+mobile/**/.gradle/
+mobile/**/.cxx/
+mobile/ios/**/.build/
+mobile/ios/**/DerivedData/
+
+# ── tests ──
+test-results/
+playwright-report/
+coverage/
+
+# ── local / editor / OS ──
+*.local
+.env
+.env.*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.claude/settings.local.json
+
+# ── runtime data written by the dev server ──
+.lidar-jobs/
+public/tiles/uploads/
+public/downloads/
+
+# ── GIS: only the demo site is versioned; sites processed locally stay out ──
+public/gis/*
+!public/gis/port-waikato/
+
+# ── large raw data and source media (not for git; see docs/DATA.md) ──
+data-test-LiDAR/
+archive/
+assets-src/
+docs/video/
+*.laz
+*.las
+*.copc.laz
+*.tif
+*.tiff
+*.zip
+*.blend1
+*.mptpack
+
+# ── local test data, generated scenes and logs (see docs/DATA.md) ──
+data-test-mobile-mapping/
+waikato-2024-scene/
+waikato-2024-scene-v2/
+*.log
+scratch_*

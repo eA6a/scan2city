@@ -1,0 +1,33 @@
+[package]
+name = "mpt-convert"
+description = "Convert glTF/GLB models, LiDAR (LAS/LAZ) and OpenStreetMap site context into MPT3D tilesets"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "mpt"
+path = "src/main.rs"
+
+[dependencies]
+mpt-format = { path = "../mpt-format", features = ["encode"] }
+mpt-lod2 = { path = "../mpt-lod2" }
+# the engineering JSON layer shared with the web app (rlib)
+master-plan-wasm = { path = "../wasm-bindings" }
+engineering-interop = { path = "../engineering-interop", default-features = false }
+engineering-geometry = { path = "../engineering-geometry" }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+meshopt = "0.7"
+earcutr = "0.5"
+draco-core = "2.0.0"
+las = { version = "0.11", features = ["laz-parallel"] }
+rayon = "1"
+mlt-core = "0.25.1"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image-webp = "0.2"
+zstd = "0.13"
+chrono = { workspace = true }
