@@ -40,6 +40,16 @@ native desktop viewer.
 | **Export** | IFC, CityGML, CityJSON, LandXML, DXF (in the project CRS), GeoJSON, glTF/GLB, OBJ, STL, GeoTIFF, ASC, CSV |
 | **Bilingual UI** | English and Arabic (RTL) |
 
+## Mobile mapping (MMS)
+
+A street scan from a mapping car (Stadt Wien open data) becomes facades and buildings, coloured pixel by pixel from
+the car's oriented photos and closed against the city's building outlines:
+
+| Street overview | Close-up |
+|---|---|
+| ![Vienna mobile-mapping scan, whole street](docs/images/mms-street.jpg) | ![Facades and cars coloured from the car's photos](docs/images/mms-closeup.jpg) |
+| ![Street-level view of the reconstructed scene](docs/images/lidar-realistic-street.jpg) | ![Drawing and push/pull on the street scan](docs/images/sketch-edit.jpg) |
+
 ## Quick start
 
 ```bash
