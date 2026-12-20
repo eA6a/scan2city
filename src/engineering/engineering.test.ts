@@ -89,11 +89,12 @@ describe('engineering helpers', () => {
 
 const scene = 'waikato-2024-scene'
 describe.skipIf(!existsSync(join(scene, 'tileset.json')))('engineering on Waikato 2024 LiDAR', () => {
-  const ts = JSON.parse(readFileSync(join(scene, 'tileset.json'), 'utf8')) as MptTileset
+  const loadTileset = () => JSON.parse(readFileSync(join(scene, 'tileset.json'), 'utf8')) as MptTileset
   const fetchTile = async (c: string) => new Uint8Array(readFileSync(join(scene, c)))
   const area: Area = { minX: -100, minZ: -100, maxX: 100, maxZ: 100 }
 
   it('builds a terrain report from real ground points', async () => {
+    const ts = loadTileset()
     const g = await loadGround(ts, area, fetchTile, decode_mpt_tile, 50_000)
     expect(g.groundPoints).toBeGreaterThan(1000)
     const r = JSON.parse(terrain_report_json(JSON.stringify({ points: g.points, contour_interval: 1 }))) as TerrainReport
@@ -108,6 +109,7 @@ describe.skipIf(!existsSync(join(scene, 'tileset.json')))('engineering on Waikat
   }, 120_000)
 
   it('exports the surface in the tileset CRS', async () => {
+    const ts = loadTileset()
     const g = await loadGround(ts, area, fetchTile, decode_mpt_tile, 2_000)
     const text = landxml(JSON.stringify({ points: g.points, format: 'landxml', name: ts.name, projected: ts.crs.projected, contour_interval: 0 }))
     const [n, e] = text.match(/<P id="1">([\d.]+) ([\d.]+)/)!.slice(1).map(Number)
@@ -118,6 +120,7 @@ describe.skipIf(!existsSync(join(scene, 'tileset.json')))('engineering on Waikat
   }, 120_000)
 
   it('reads its own export back in place', async () => {
+    const ts = loadTileset()
     const g = await loadGround(ts, area, fetchTile, decode_mpt_tile, 2_000)
     const projected = ts.crs.projected
     const text = landxml(JSON.stringify({ points: g.points, format: 'landxml', name: ts.name, projected, contour_interval: 0 }))
@@ -133,6 +136,7 @@ describe.skipIf(!existsSync(join(scene, 'tileset.json')))('engineering on Waikat
   }, 120_000)
 
   it('measures and exports the scanned buildings', async () => {
+    const ts = loadTileset()
     const m = new ScanModel(area.minX, area.minZ, area.maxX, area.maxZ)
     await eachTile(ts, area, fetchTile, (b) => m.add_tile(b))
     const r = JSON.parse(m.report_json()) as BuildingsReport
@@ -149,6 +153,7 @@ describe.skipIf(!existsSync(join(scene, 'tileset.json')))('engineering on Waikat
   }, 120_000)
 
   it('ground points checked against themselves have zero error', async () => {
+    const ts = loadTileset()
     const g = await loadGround(ts, area, fetchTile, decode_mpt_tile, 20_000)
     const cps = g.points.filter((_, i) => i % 500 === 0).map((p, i) => ({ id: `cp${i}`, x: p[0], y: p[1], z: p[2] }))
     const r = JSON.parse(checkpoint_report_json(JSON.stringify({ surface: g.points, checkpoints: cps, tolerance: 0.1 }))) as CheckpointReport
