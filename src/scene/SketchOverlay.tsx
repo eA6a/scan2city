@@ -145,7 +145,7 @@ function useCornerDrag(group: React.RefObject<THREE.Group | null>) {
 }
 
 export function SketchOverlay() {
-  const { draft, sketches, kind, selected, editing, vertex, dragging } = useSketch()
+  const { draft, sketches, kind, selected, editing, vertex } = useSketch()
   const tool = useWorkspace((s) => s.tool)
   const invalidate = useThree((s) => s.invalidate)
   const face = usePushFace((s) => s.face)
