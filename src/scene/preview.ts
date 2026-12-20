@@ -26,9 +26,9 @@ export const PREVIEW_TILESETS = listed.length || DEMO_ONLY ? listed : SITE && si
 const safe = (d: string | null): d is string => !!d && /^\/[\w\-./]+$/.test(d) && !d.includes('..')
 /** GIS layer folders (`mpt extract` output) to draw over the first tileset. */
 const listedGis = params.getAll('gis').filter(safe)
-export const PREVIEW_GIS = listedGis.length ? listedGis : SITE ? [`/gis/${SITE}/`] : []
+export const PREVIEW_GIS = listedGis.length ? listedGis : SITE ? [`${BASE}gis/${SITE}/`] : []
 /** `lod2=/gis/<slug>/mlt/metadata.json`: the MapLibre map view with LoD2 buildings from MLT tiles. */
-export const PREVIEW_LOD2 = [params.get('lod2')].filter(safe)[0] ?? (SITE ? `/gis/${SITE}/mlt/metadata.json` : null)
+export const PREVIEW_LOD2 = [params.get('lod2')].filter(safe)[0] ?? (SITE ? `${BASE}gis/${SITE}/mlt/metadata.json` : null)
 export const PREVIEW_SSE = Number(params.get('sse')) || undefined
 export const PREVIEWING = PREVIEW_TILESETS.length > 0
 export const CITY_CAMERA = PREVIEWING && params.get('camera') !== 'orbit'

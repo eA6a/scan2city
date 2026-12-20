@@ -51,7 +51,7 @@ function flagTextures(): [THREE.CanvasTexture, THREE.CanvasTexture] {
     g.drawImage(img, 0, 0, c.width, c.height)
     front.needsUpdate = back.needsUpdate = true
   }
-  img.src = '/textures/flag-sa.svg'
+  img.src = `${import.meta.env.BASE_URL}textures/flag-sa.svg`
   return [front, back]
 }
 

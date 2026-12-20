@@ -4,7 +4,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 
 /** Draco decoder ships with the app (public/draco), so compressed models load offline. */
-export const DRACO_PATH = '/draco/'
+export const DRACO_PATH = `${import.meta.env.BASE_URL}draco/`
 
 let loader: GLTFLoader | null = null
 export function gltfLoader() {

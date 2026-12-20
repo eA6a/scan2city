@@ -17,6 +17,8 @@ export default defineConfig({
     template: './index.html',
   },
   server: {
+    // GitHub Pages serves the app under /<repo>/: BASE_PATH=/scan2city/ npm run build
+    base: process.env.BASE_PATH || '/',
     host: true,
     port: 5173,
     // LiDAR upload + processing API (/api/lidar/*), dev and preview; see scripts/lidar-service.mjs

@@ -15,7 +15,8 @@ export function useKiosk() {
 
   useEffect(() => {
     const ar = lang === 'ar'
-    document.title = `${ar ? branding.projectNameAr : branding.projectName} · ${ar ? 'المخطط العام' : 'Master Plan'}`
+    const app = import.meta.env.PUBLIC_APP_TITLE
+    document.title = app || `${ar ? branding.projectNameAr : branding.projectName} · ${ar ? 'المخطط العام' : 'Master Plan'}`
   }, [lang])
 
   useEffect(() => {

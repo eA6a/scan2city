@@ -19,7 +19,17 @@ jobs:
         with:
           node-version: 20
           cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
       - run: npm ci
+      - run: npm run wasm:build
       - run: npx tsc -b
       - run: npm test
 

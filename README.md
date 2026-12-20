@@ -6,13 +6,16 @@
 
 Rust core · WebAssembly · Three.js · CLI · desktop viewer
 
-[![CI](../../actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![CI](https://github.com/eA6a/scan2city/actions/workflows/ci.yml/badge.svg)](https://github.com/eA6a/scan2city/actions/workflows/ci.yml)
+[![Live demo](https://img.shields.io/badge/demo-live-brightgreen)](https://ea6a.github.io/scan2city/)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Rust](https://img.shields.io/badge/core-Rust-orange)
 ![WASM](https://img.shields.io/badge/runs%20in-the%20browser-green)
 ![Status](https://img.shields.io/badge/status-alpha-yellow)
 
-![scan2city: LiDAR city, push/pull editing, street-level scan and site analysis](docs/images/hero.jpg)
+### [▶ Try the live demo](https://ea6a.github.io/scan2city/) · no install, runs in your browser
+
+![scan2city tour: LiDAR city, LoD2 map, drawing on the point cloud, push/pull, terrain analysis](docs/images/demo.gif)
 
 </div>
 
@@ -23,6 +26,8 @@ computations and site analysis, and export to IFC, CityGML, LandXML, DXF and mor
 
 Everything heavy is written once in Rust and runs in three places: the web app (WASM), the `mpt` command line and a
 native desktop viewer.
+
+![scan2city: LiDAR city, push/pull editing, street-level scan and site analysis](docs/images/hero.jpg)
 
 ## What it does
 

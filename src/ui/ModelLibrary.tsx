@@ -90,7 +90,7 @@ export function ModelLibrary({ open, onClose }: { open: boolean; onClose: () => 
                     className={`group flex flex-col overflow-hidden rounded-2xl border text-start transition ${active ? 'border-brand ring-2 ring-brand' : 'border-stone-900/10 hover:border-stone-900/25 hover:shadow-md'}`}
                   >
                     <div className="aspect-[3/2] w-full overflow-hidden bg-[#ede0cc]">
-                      <img src={`/thumbs/${type}.jpg`} alt={t(def.label)} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+                      <img src={`${import.meta.env.BASE_URL}thumbs/${type}.jpg`} alt={t(def.label)} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
                     </div>
                     <div className="flex flex-1 flex-col gap-1 p-3">
                       <p className="text-sm font-extrabold text-stone-900">{t(def.label)}</p>

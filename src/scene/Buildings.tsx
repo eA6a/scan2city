@@ -26,8 +26,8 @@ export function modelFor(models: ModelRef[], b: B): ModelRef | undefined {
  * Served as MPT3D (public/models/mpt, made by `npm run models:mpt`); the Draco GLB is the fallback.
  */
 const builtinModel = (type: B['type'], file: string) => ({
-  url: `/models/mpt/${file.replace(/\.glb$/, '.mpt')}`,
-  glb: `/models/${file}`,
+  url: `${import.meta.env.BASE_URL}models/mpt/${file.replace(/\.glb$/, '.mpt')}`,
+  glb: `${import.meta.env.BASE_URL}models/${file}`,
   ref: { asset: `builtin:${file}`, target: { kind: 'type', type }, fit: 'plot', scale: 1, rot: 0, y: 0 } satisfies ModelRef,
 })
 const BUILTIN_MODELS: Partial<Record<B['type'], { url: string; glb: string; ref: ModelRef }>> = {

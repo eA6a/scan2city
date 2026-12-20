@@ -15,6 +15,13 @@ import type { BuildingType, Lead, Layout, Mode, Offer, Tool } from '../lib/types
 import type { ModelRef } from '../exhibitor/pack'
 
 /** Building explorer: floors, units and filters of one residential building. */
+/** `?lang=en|ar` wins; then the build's PUBLIC_DEFAULT_LANG (the public demo is English); then the branding default. */
+function startLang(): 'en' | 'ar' {
+  const q = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lang')
+  const v = q ?? import.meta.env.PUBLIC_DEFAULT_LANG
+  return v === 'en' || v === 'ar' ? v : branding.defaultLanguage
+}
+
 export interface ExploreState {
   buildingId: string
   view: 'model' | 'layout'
@@ -230,7 +237,7 @@ export const useStore = create<AppState>((set, get) => {
     siteStatus: { state: 'idle' },
     sunDir: DEMO_SUN_DIR,
     offers: loadOffers(),
-    lang: branding.defaultLanguage,
+    lang: startLang(),
     setLang: (lang) => set({ lang }),
     look: 'realistic',
     setLook: (look) => set({ look }),

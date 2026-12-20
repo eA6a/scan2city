@@ -17,7 +17,7 @@ export const SITE_PRESETS: SitePreset[] = [
     lon: 46.68,
     rotation: 0,
     cellMeters: 10,
-    file: '/sites/narjis.json',
+    file: `${import.meta.env.BASE_URL}sites/narjis.json`,
     // after baking, convert to MPT3D (see docs/MPT3D_FORMAT.md) and list the tilesets, e.g.
     // tilesets: ['/tiles/narjis/tileset.json', '/tiles/narjis-lidar/tileset.json'],
   },
